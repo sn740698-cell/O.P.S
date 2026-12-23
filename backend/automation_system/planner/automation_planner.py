@@ -156,6 +156,11 @@ class AutomationPlanner:
         ]
         has_desktop_app = any(bool(re.search(rf"\b{re.escape(app)}\b", q_lower)) for app in desktop_apps)
 
+        # Explicit local Windows path check (e.g. "C:\Users\...\file", D:\Projects\...)
+        has_local_path = bool(re.search(r"[a-zA-Z]:[\\/]", query)) or bool(re.search(r"~[\\/]", query))
+        if has_local_path and not any(u in q_lower for u in ["http://", "https://", "www."]):
+            return MODE_DESKTOP, "Task targets a local Windows file or folder path."
+
         # Check for web domains or URLs: .ai, .com, .io, .org, .dev, .app, .net, etc.
         has_web_domain = bool(re.search(r"\b[a-zA-Z0-9_\-]+\.(?:ai|com|org|io|dev|app|net|co|in|tech|me|so|to|xyz|edu|gov|gg|cc|sh|cloud)\b", q_lower))
         has_url = any(u in q_lower for u in ["http://", "https://", "www."])
@@ -325,6 +330,76 @@ class AutomationPlanner:
                     ],
                     "dependencies": {}
                 }
+
+        # =============================================================
+        # 0.01 UNIVERSAL LOCAL FILE / FOLDER PATH OPENER
+        # Handles: open this file "C:\Users\...", open D:\Projects\OPS, etc.
+        # =============================================================
+        m_quoted_path = re.search(r'["\']([a-zA-Z]:[\\/][^"\']+|~[\\/][^"\']+)["\']', query)
+        m_unquoted_path = re.search(r'([a-zA-Z]:[\\/][^\s,;]+|~[\\/][^\s,;]+)', query)
+        raw_local_path = (m_quoted_path.group(1) if m_quoted_path else (m_unquoted_path.group(1) if m_unquoted_path else "")).strip()
+        if raw_local_path and any(v in q_lower for v in ["open", "launch", "show", "view", "read", "run", "start"]):
+            is_folder_req = ("folder" in q_lower or "directory" in q_lower or os.path.isdir(os.path.expandvars(os.path.expanduser(raw_local_path))))
+            action_name = "open_folder" if is_folder_req else "open_file"
+            return {
+                "status": "READY",
+                "automation_mode": MODE_DESKTOP,
+                "mode_reason": f"Open local Windows {'folder' if is_folder_req else 'file'}: {raw_local_path}",
+                "target_apps": [raw_local_path],
+                "risk_level": RISK_LOW,
+                "requires_approval": True,
+                "approval_reason": f"Open local {'folder' if is_folder_req else 'file'}: {raw_local_path}",
+                "steps": [
+                    {
+                        "step_id": 1,
+                        "title": f"Open {'folder' if is_folder_req else 'file'}: {raw_local_path}",
+                        "executor": "desktop",
+                        "action": action_name,
+                        "params": {"path": raw_local_path},
+                        "depends_on": [],
+                        "risk_level": RISK_LOW,
+                        "verification": {"type": "action_completed"},
+                        "status": "PENDING"
+                    }
+                ],
+                "dependencies": {}
+            }
+
+        # =============================================================
+        # 0.02 UNIVERSAL DOMAIN / URL OPENER
+        # Handles: open zoommfly.com, visit example.org, go to https://...
+        # =============================================================
+        m_domain = re.search(
+            r"^\s*(?:please\s+)?(?:open|visit|go\s+to|navigate\s+to|launch|browse)\s+(?:(?:this|the)\s+)?(?:(?:website|site|domain|url|link|page)\s+)?(https?://[^\s]+|www\.[^\s]+|(?:[a-zA-Z0-9_\-]+\.)+[a-zA-Z]{2,}(?:/[^\s]*)?)\s*$",
+            query,
+            re.IGNORECASE
+        )
+        if m_domain:
+            raw_target = m_domain.group(1).strip().rstrip(".,;")
+            full_url = raw_target if raw_target.startswith("http") else f"https://{raw_target}"
+            return {
+                "status": "READY",
+                "automation_mode": MODE_BROWSER,
+                "mode_reason": f"Navigate browser to domain/URL: {raw_target}",
+                "target_apps": [full_url],
+                "risk_level": RISK_LOW,
+                "requires_approval": True,
+                "approval_reason": f"Open {full_url} in Playwright browser.",
+                "steps": [
+                    {
+                        "step_id": 1,
+                        "title": f"Navigate to {raw_target}",
+                        "executor": "browser",
+                        "action": "navigate",
+                        "params": {"url": full_url},
+                        "depends_on": [],
+                        "risk_level": RISK_LOW,
+                        "verification": {"type": "navigation"},
+                        "status": "PENDING"
+                    }
+                ],
+                "dependencies": {}
+            }
 
         # =============================================================
         # 0.0 HIGHEST PRIORITY: UNIFIED "OPEN <TARGET> AND TEXT <MSG>"

@@ -87,6 +87,17 @@ class FileController:
         try:
             target = cls.resolve_safe_path(path)
             if not os.path.exists(target):
+                # Smart extension fallback: if user omitted extension (e.g. Desktop\Reverse),
+                # check parent directory for a matching stem.
+                parent_dir = os.path.dirname(target)
+                stem = os.path.basename(target).lower()
+                if parent_dir and os.path.isdir(parent_dir) and stem:
+                    for entry in os.listdir(parent_dir):
+                        entry_stem, _ = os.path.splitext(entry)
+                        if entry.lower() == stem or entry_stem.lower() == stem:
+                            target = os.path.join(parent_dir, entry)
+                            break
+            if not os.path.exists(target):
                 return {
                     "success": False,
                     "action": "open_file",
@@ -213,6 +224,17 @@ class FileController:
         try:
             target = cls.resolve_safe_path(path)
             if not os.path.exists(target):
+                # Smart extension fallback: if user omitted extension (e.g. Desktop\Reverse),
+                # check parent directory for a matching stem.
+                parent_dir = os.path.dirname(target)
+                stem = os.path.basename(target).lower()
+                if parent_dir and os.path.isdir(parent_dir) and stem:
+                    for entry in os.listdir(parent_dir):
+                        entry_stem, _ = os.path.splitext(entry)
+                        if entry.lower() == stem or entry_stem.lower() == stem:
+                            target = os.path.join(parent_dir, entry)
+                            break
+            if not os.path.exists(target):
                 return {"success": False, "action": "read_file", "path": target, "error": f"File '{target}' does not exist."}
             if os.path.isdir(target):
                 return {"success": False, "action": "read_file", "path": target, "error": f"Target '{target}' is a directory."}
@@ -256,6 +278,17 @@ class FileController:
         """
         try:
             target = cls.resolve_safe_path(path)
+            if not os.path.exists(target):
+                # Smart extension fallback: if user omitted extension (e.g. Desktop\Reverse),
+                # check parent directory for a matching stem.
+                parent_dir = os.path.dirname(target)
+                stem = os.path.basename(target).lower()
+                if parent_dir and os.path.isdir(parent_dir) and stem:
+                    for entry in os.listdir(parent_dir):
+                        entry_stem, _ = os.path.splitext(entry)
+                        if entry.lower() == stem or entry_stem.lower() == stem:
+                            target = os.path.join(parent_dir, entry)
+                            break
             if not os.path.exists(target):
                 return {"success": False, "action": "edit_file", "path": target, "error": f"File '{target}' does not exist."}
             if cls.is_protected_path(target):
@@ -310,6 +343,17 @@ class FileController:
         try:
             target = cls.resolve_safe_path(path)
             if not os.path.exists(target):
+                # Smart extension fallback: if user omitted extension (e.g. Desktop\Reverse),
+                # check parent directory for a matching stem.
+                parent_dir = os.path.dirname(target)
+                stem = os.path.basename(target).lower()
+                if parent_dir and os.path.isdir(parent_dir) and stem:
+                    for entry in os.listdir(parent_dir):
+                        entry_stem, _ = os.path.splitext(entry)
+                        if entry.lower() == stem or entry_stem.lower() == stem:
+                            target = os.path.join(parent_dir, entry)
+                            break
+            if not os.path.exists(target):
                 return {"success": False, "action": "delete_file", "path": target, "error": f"File '{target}' does not exist."}
             if os.path.isdir(target):
                 return {"success": False, "action": "delete_file", "path": target, "error": f"Target '{target}' is a directory, not a file."}
@@ -342,6 +386,17 @@ class FileController:
         """
         try:
             target = cls.resolve_safe_path(path)
+            if not os.path.exists(target):
+                # Smart extension fallback: if user omitted extension (e.g. Desktop\Reverse),
+                # check parent directory for a matching stem.
+                parent_dir = os.path.dirname(target)
+                stem = os.path.basename(target).lower()
+                if parent_dir and os.path.isdir(parent_dir) and stem:
+                    for entry in os.listdir(parent_dir):
+                        entry_stem, _ = os.path.splitext(entry)
+                        if entry.lower() == stem or entry_stem.lower() == stem:
+                            target = os.path.join(parent_dir, entry)
+                            break
             if not os.path.exists(target):
                 return {"success": False, "action": "delete_folder", "path": target, "error": f"Folder '{target}' does not exist."}
             if not os.path.isdir(target):

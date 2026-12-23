@@ -280,6 +280,26 @@ def classify_request_mode(
             )
 
     # =========================================================================
+    # 0.4 Local Windows File / Folder Path Directives
+    # =========================================================================
+    has_local_path = bool(re.search(r"[a-zA-Z]:[\\/]|~[\\/]", q))
+    if has_local_path and not any(u in q_lower for u in ["http://", "https://", "www."]):
+        if any(v in q_lower for v in ["open", "launch", "show", "view", "read", "run", "start", "edit", "delete", "check", "inspect", "browse"]):
+            return _build_router_result(
+                task_type=TASK_AUTOMATION,
+                active_engine=ENGINE_AUTOMATION,
+                mode=MODE_DESKTOP_AUTO,
+                intent="DESKTOP_AUTOMATION_EXECUTION",
+                goal=f"Execute local file/folder desktop automation: {q}",
+                requires_web=False,
+                requires_llm=False,
+                reason="Directive targets a local Windows file or folder path.",
+                search_query="",
+                confidence=0.99,
+                t_start=t_start
+            )
+
+    # =========================================================================
     # 0.5 Imperative Directives: Open Target [and type/search/text Payload]
     # Strict priority gate: prevents questions inside the prompt payload from hijacking
     # to Answering Engine (e.g. 'Open Gemini and type: "What is the latest AI update?"').

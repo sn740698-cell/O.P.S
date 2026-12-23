@@ -53,8 +53,12 @@ class NavigationEngine:
                     "duration_s": duration
                 }
             except Exception as e:
-                if attempt == 0 and any(w in str(e).lower() for w in ["interrupted", "aborted", "chromewebdata"]):
+                err_str = str(e).lower()
+                if attempt == 0 and any(w in err_str for w in ["interrupted", "aborted", "chromewebdata"]):
                     time.sleep(1.0)
+                    continue
+                if attempt == 0 and target_url.startswith("https://") and any(w in err_str for w in ["err_ssl", "err_connection", "err_http2"]):
+                    target_url = "http://" + target_url[len("https://"):]
                     continue
                 logger.error(f"Navigation to {target_url} failed: {e}")
                 return {
