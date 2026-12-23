@@ -341,8 +341,8 @@ class HybridExecutor:
         return result
 
     def close(self):
-        """Cleans up browser context."""
-        try:
-            self.browser.close()
-        except Exception:
-            pass
+        """
+        Preserves the persistent Playwright browser session and open tabs
+        across tasks (multi-tab isolation).
+        """
+        pass

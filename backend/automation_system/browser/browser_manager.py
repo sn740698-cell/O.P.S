@@ -120,12 +120,17 @@ class PlaywrightWorker:
             self.context = None
 
     def _ensure_context(self):
-        """Ensures context is alive, recreating if closed."""
+        """Ensures persistent context is alive and usable, recreating if closed."""
         try:
-            if not self.context or not self.context.browser or not self.context.browser.is_connected():
-                logger.warning("Browser context was disconnected. Relaunching...")
+            if not self.context:
                 self._launch_context()
+                return
+            # Accessing .pages raises TargetClosedError if the persistent context was closed
+            _ = self.context.pages
         except Exception:
+            logger.warning("Browser context was closed or disconnected. Relaunching...")
+            self.context = None
+            self.pages.clear()
             self._launch_context()
 
     def _cleanup(self):
