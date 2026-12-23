@@ -25,6 +25,7 @@ from automation_system.browser.adapters.google_adapter import GoogleAdapter
 from automation_system.browser.adapters.youtube_adapter import YouTubeAdapter
 from automation_system.browser.adapters.spotify_adapter import SpotifyAdapter
 from automation_system.browser.adapters.instagram_adapter import InstagramAdapter
+from automation_system.browser.adapters.whatsapp_adapter import WhatsAppAdapter
 from automation_system.verification.verifier import AutomationVerifier
 
 logger = logging.getLogger("OPS.BrowserExecutor")
@@ -158,6 +159,19 @@ class BrowserExecutor:
 
     def youtube_stop(self) -> Dict[str, Any]:
         return self._execute(lambda p: YouTubeAdapter.stop_playback(p))
+
+    # WhatsApp Web
+    def whatsapp_open(self) -> Dict[str, Any]:
+        return self._execute(lambda p: WhatsAppAdapter.open_whatsapp(p), target_url="https://web.whatsapp.com")
+
+    def whatsapp_send_message(self, contact_name: str, message_text: str, send: bool = True) -> Dict[str, Any]:
+        return self._execute(
+            lambda p: WhatsAppAdapter.send_message_to_contact(
+                p, contact_name=contact_name, message_text=message_text, send=send
+            ),
+            timeout=60.0,
+            target_url="https://web.whatsapp.com"
+        )
 
     # Spotify
     def spotify_search(self, query: str) -> Dict[str, Any]:

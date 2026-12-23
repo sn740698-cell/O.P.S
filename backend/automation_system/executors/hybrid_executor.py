@@ -226,35 +226,43 @@ class HybridExecutor:
                     selector=params.get("selector")
                 )
             elif action == "youtube_pause":
-                from automation_system.browser.adapters.youtube_adapter import YouTubeAdapter
-                result = YouTubeAdapter.pause_playback(self.browser._page)
+                result = self.browser.youtube_pause()
             elif action == "youtube_resume":
-                from automation_system.browser.adapters.youtube_adapter import YouTubeAdapter
-                result = YouTubeAdapter.resume_playback(self.browser._page)
+                result = self.browser.youtube_resume()
             elif action == "youtube_stop":
-                from automation_system.browser.adapters.youtube_adapter import YouTubeAdapter
-                result = YouTubeAdapter.stop_playback(self.browser._page)
+                result = self.browser.youtube_stop()
             elif action == "youtube_inspect_results":
                 from automation_system.browser.adapters.youtube_adapter import YouTubeAdapter
-                result = YouTubeAdapter.inspect_search_results(self.browser._page)
+                result = self.browser._execute(lambda p: YouTubeAdapter.inspect_search_results(p), target_url="https://www.youtube.com")
             elif action == "spotify_search":
                 from automation_system.browser.adapters.spotify_adapter import SpotifyAdapter
-                result = SpotifyAdapter.search_song(self.browser._page, query=params.get("query", ""))
+                q_str = params.get("query", "")
+                result = self.browser._execute(lambda p: SpotifyAdapter.search_song(p, query=q_str), target_url="https://open.spotify.com")
             elif action == "spotify_play":
                 from automation_system.browser.adapters.spotify_adapter import SpotifyAdapter
-                result = SpotifyAdapter.play_top_result(self.browser._page, query=params.get("query", ""))
+                q_str = params.get("query", "")
+                result = self.browser._execute(lambda p: SpotifyAdapter.play_top_result(p, query=q_str), target_url="https://open.spotify.com")
             elif action == "spotify_toggle_playback":
                 from automation_system.browser.adapters.spotify_adapter import SpotifyAdapter
-                result = SpotifyAdapter.toggle_playback(self.browser._page)
+                result = self.browser._execute(lambda p: SpotifyAdapter.toggle_playback(p), target_url="https://open.spotify.com")
             elif action == "instagram_dms":
                 from automation_system.browser.adapters.instagram_adapter import InstagramAdapter
-                result = InstagramAdapter.navigate_dms(self.browser._page)
+                result = self.browser._execute(lambda p: InstagramAdapter.navigate_dms(p), target_url="https://www.instagram.com")
             elif action == "instagram_open_conversation":
                 from automation_system.browser.adapters.instagram_adapter import InstagramAdapter
-                result = InstagramAdapter.open_conversation(self.browser._page, contact_name=params.get("contact_name", ""))
+                c_name = params.get("contact_name", "")
+                result = self.browser._execute(lambda p: InstagramAdapter.open_conversation(p, contact_name=c_name), target_url="https://www.instagram.com")
             elif action == "instagram_read_messages":
                 from automation_system.browser.adapters.instagram_adapter import InstagramAdapter
-                result = InstagramAdapter.read_visible_messages(self.browser._page)
+                result = self.browser._execute(lambda p: InstagramAdapter.read_visible_messages(p), target_url="https://www.instagram.com")
+            elif action == "whatsapp_open":
+                result = self.browser.whatsapp_open()
+            elif action == "whatsapp_send_message":
+                result = self.browser.whatsapp_send_message(
+                    contact_name=params.get("contact_name", ""),
+                    message_text=params.get("message_text", ""),
+                    send=params.get("send", True)
+                )
             else:
                 result = {"success": True, "action": action, "info": f"Completed browser {action}"}
 

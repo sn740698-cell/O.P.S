@@ -12,6 +12,7 @@ Features:
 import os
 import re
 import time
+import base64
 import logging
 import urllib.parse
 from typing import Dict, Any, List, Optional, Tuple
@@ -179,34 +180,149 @@ def _execute_wikipedia_search(query: str, count: int = 3) -> List[Dict[str, Any]
     return results
 
 
-def _execute_bing_fallback(query: str, count: int = 3) -> List[Dict[str, Any]]:
+def _decode_bing_url(raw_href: str) -> str:
+    """Decodes Bing /ck/a?...&u=a1<base64> or /news/apiclick.aspx?...&url=... redirect URLs."""
+    if not raw_href:
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(raw_href)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if "bing.com" in parsed.netloc.lower():
+            u_param = qs.get("u", [""])[0]
+            if u_param.startswith("a1") and len(u_param) > 2:
+                b64 = u_param[2:]
+                b64 += "=" * (-len(b64) % 4)
+                decoded = base64.urlsafe_b64decode(b64).decode("utf-8", errors="ignore")
+                if decoded.startswith("http"):
+                    return decoded
+            url_param = qs.get("url", [""])[0]
+            if url_param.startswith("http"):
+                return url_param
+    except Exception:
+        pass
+    return raw_href
+
+
+def _is_news_or_fresh_query(query: str) -> bool:
+    """Detects whether a query asks for latest news, current events, or recent updates."""
+    q_lower = (query or "").lower()
+    news_markers = [
+        "news", "latest", "today", "recent", "breaking", "headlines",
+        "current", "update", "updates", "announced", "released", "2026", "2025"
+    ]
+    return any(re.search(rf"\b{re.escape(m)}\b", q_lower) for m in news_markers)
+
+
+def _execute_bing_news_rss(query: str, count: int = 6) -> List[Dict[str, Any]]:
+    """Queries Bing News RSS feed for dated, real-time news articles and direct publisher URLs."""
+    results = []
+    try:
+        resp = _SEARCH_CLIENT.get(
+            "https://www.bing.com/news/search",
+            params={"q": query, "format": "rss"},
+            timeout=8.0
+        )
+        if resp.status_code == 200 and "<item>" in resp.text:
+            soup = BeautifulSoup(resp.text, "xml")
+            for item in soup.find_all("item"):
+                title = item.title.get_text(strip=True) if item.title else ""
+                raw_link = item.link.get_text(strip=True) if item.link else ""
+                real_url = _decode_bing_url(raw_link)
+                pub_date = item.pubDate.get_text(strip=True) if item.pubDate else ""
+                desc = item.description.get_text(strip=True) if item.description else ""
+                source_tag = item.find("News:Source") or item.find("source")
+                source_name = source_tag.get_text(strip=True) if source_tag else ""
+
+                if not real_url.startswith("http"):
+                    continue
+                dom = urllib.parse.urlparse(real_url).netloc.lower()
+                prefix = f"[{pub_date}] " if pub_date else ""
+                src_prefix = f"({source_name}) " if source_name else ""
+                results.append({
+                    "title": title,
+                    "url": real_url,
+                    "snippet": f"{prefix}{src_prefix}{desc}".strip(),
+                    "domain": dom,
+                    "is_authoritative": _is_authoritative_domain(dom),
+                    "provider": "Bing News RSS",
+                    "published_at": pub_date,
+                    "retrieved_at": time.time()
+                })
+                if len(results) >= count:
+                    break
+    except Exception as e:
+        logger.warning(f"Bing News RSS notice: {e}")
+    return results
+
+
+def _execute_google_news_rss(query: str, count: int = 5) -> List[Dict[str, Any]]:
+    """Queries Google News RSS feed as a secondary real-time news provider."""
+    results = []
+    try:
+        resp = _SEARCH_CLIENT.get(
+            "https://news.google.com/rss/search",
+            params={"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+            timeout=8.0
+        )
+        if resp.status_code == 200 and "<item>" in resp.text:
+            soup = BeautifulSoup(resp.text, "xml")
+            for item in soup.find_all("item"):
+                title = item.title.get_text(strip=True) if item.title else ""
+                link = item.link.get_text(strip=True) if item.link else ""
+                pub_date = item.pubDate.get_text(strip=True) if item.pubDate else ""
+                source_tag = item.find("source")
+                source_name = source_tag.get_text(strip=True) if source_tag else ""
+                if not link.startswith("http"):
+                    continue
+                dom = urllib.parse.urlparse(link).netloc.lower()
+                prefix = f"[{pub_date}] " if pub_date else ""
+                src_prefix = f"({source_name}) " if source_name else ""
+                results.append({
+                    "title": title,
+                    "url": link,
+                    "snippet": f"{prefix}{src_prefix}{title}".strip(),
+                    "domain": dom,
+                    "is_authoritative": True,
+                    "provider": "Google News RSS",
+                    "published_at": pub_date,
+                    "retrieved_at": time.time()
+                })
+                if len(results) >= count:
+                    break
+    except Exception as e:
+        logger.warning(f"Google News RSS notice: {e}")
+    return results
+
+
+def _execute_bing_fallback(query: str, count: int = 5) -> List[Dict[str, Any]]:
     """
-    Fallback Bing search with strict bot-block validation.
-    Discards regional homepage feeds (e.g. Navratri/Panchang calendars) if detected.
+    Bing web search with /ck/a base64 URL decoding and bot-block validation.
     """
     results = []
     try:
-        resp = _SEARCH_CLIENT.get("https://www.bing.com/search", params={"q": query}, timeout=6.0)
+        resp = _SEARCH_CLIENT.get("https://www.bing.com/search", params={"q": query}, timeout=8.0)
         if resp.status_code == 200:
             soup = BeautifulSoup(resp.text, "html.parser")
             q_keywords = [w.lower() for w in re.findall(r"\w+", query) if len(w) > 3]
 
-            for li in soup.find_all("li", class_="b_algo", limit=count + 3):
+            for li in soup.find_all("li", class_="b_algo", limit=count + 4):
                 h2 = li.find("h2")
                 a = h2.find("a") if h2 else None
                 caption = li.find("p") or li.find("div", class_="b_caption")
                 if a and a.get("href"):
                     raw_href = a.get("href").strip()
+                    clean_url = _decode_bing_url(raw_href)
+                    if not clean_url.startswith("http") or "bing.com/ck/a" in clean_url:
+                        continue
                     title = a.get_text(strip=True)
-                    # Bot-block detection: If title has zero overlap with query keywords, discard
                     title_words = [w.lower() for w in re.findall(r"\w+", title)]
                     if q_keywords and not any(kw in title_words for kw in q_keywords):
-                        continue  # Skip bot-blocked unrelated feed
+                        continue
 
-                    dom = urllib.parse.urlparse(raw_href).netloc.lower()
+                    dom = urllib.parse.urlparse(clean_url).netloc.lower()
                     results.append({
                         "title": title,
-                        "url": raw_href,
+                        "url": clean_url,
                         "snippet": caption.get_text(strip=True) if caption else "",
                         "domain": dom,
                         "is_authoritative": _is_authoritative_domain(dom),
@@ -223,12 +339,8 @@ def _execute_bing_fallback(query: str, count: int = 3) -> List[Dict[str, Any]]:
 def execute_multi_provider_search(query: str, max_results: int = 8) -> List[Dict[str, Any]]:
     """
     Executes resilient multi-provider search with in-memory TTL caching.
-    Order of preference:
-    1. Check Search Cache
-    2. Brave Search API (if key available)
-    3. DuckDuckGo HTML Search (primary public provider)
-    4. Wikipedia Search API (authoritative reference grounding)
-    5. Bing Search (fallback with bot-block validation)
+    Prioritizes Bing News RSS / Google News RSS for news & current events,
+    and Brave / Bing Web Search (with decoded URLs) / DuckDuckGo / Wikipedia for general queries.
     """
     clean_q = _clean_search_query(query).lower()
     now = time.time()
@@ -243,40 +355,35 @@ def execute_multi_provider_search(query: str, max_results: int = 8) -> List[Dict
     all_results: List[Dict[str, Any]] = []
     seen_urls = set()
 
+    def _add_results(items: List[Dict[str, Any]]):
+        for r in items:
+            u = r.get("url")
+            if u and u not in seen_urls:
+                seen_urls.add(u)
+                all_results.append(r)
+
+    is_news = _is_news_or_fresh_query(query)
+
     # 2. Brave Search (if configured)
-    brave_res = _execute_brave_search(query, count=max_results)
-    for r in brave_res:
-        u = r.get("url")
-        if u and u not in seen_urls:
-            seen_urls.add(u)
-            all_results.append(r)
+    _add_results(_execute_brave_search(query, count=max_results))
 
-    # 3. DuckDuckGo HTML (primary resilient public provider)
+    # 3. For news/latest queries, prioritize Bing News RSS + Google News RSS
+    if is_news and len(all_results) < max_results:
+        _add_results(_execute_bing_news_rss(query, count=max_results))
+        if len(all_results) < 4:
+            _add_results(_execute_google_news_rss(query, count=max_results - len(all_results)))
+
+    # 4. Bing Web Search (with decoded canonical URLs)
     if len(all_results) < max_results:
-        ddg_res = _execute_duckduckgo_search(query, count=max_results - len(all_results) + 2)
-        for r in ddg_res:
-            u = r.get("url")
-            if u and u not in seen_urls:
-                seen_urls.add(u)
-                all_results.append(r)
+        _add_results(_execute_bing_fallback(query, count=max_results - len(all_results) + 2))
 
-    # 4. Wikipedia API (factual context)
+    # 5. DuckDuckGo HTML (resilient public fallback)
     if len(all_results) < max_results:
-        wiki_res = _execute_wikipedia_search(query, count=2)
-        for r in wiki_res:
-            u = r.get("url")
-            if u and u not in seen_urls:
-                seen_urls.add(u)
-                all_results.append(r)
+        _add_results(_execute_duckduckgo_search(query, count=max_results - len(all_results)))
 
-    # 5. Bing Fallback (only if needed)
-    if len(all_results) < 3:
-        bing_res = _execute_bing_fallback(query, count=max_results - len(all_results))
-        for r in bing_res:
-            u = r.get("url")
-            if u and u not in seen_urls:
-                seen_urls.add(u)
-                all_results.append(r)
+    # 6. Wikipedia API (authoritative reference grounding, skipped for pure breaking news if we already have news)
+    if (not is_news or len(all_results) < 2) and len(all_results) < max_results:
+        _add_results(_execute_wikipedia_search(query, count=2))
 
     # Store in memory cache
     if all_results:

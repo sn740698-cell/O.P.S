@@ -70,7 +70,6 @@ class OllamaProvider:
         url = "/api/generate"
         payload = {
             "model": model,
-            "prompt": prompt,
             "stream": False,
             "keep_alive": self.keep_alive,
             "options": {
@@ -79,8 +78,14 @@ class OllamaProvider:
                 "num_ctx": num_ctx,
             }
         }
-        if system_prompt:
-            payload["system"] = system_prompt
+        if "qwen3" in model.lower() and not json_mode:
+            sys_block = f"<|im_start|>system\n{system_prompt}<|im_end|>\n" if system_prompt else ""
+            payload["prompt"] = f"{sys_block}<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n"
+            payload["raw"] = True
+        else:
+            payload["prompt"] = prompt
+            if system_prompt:
+                payload["system"] = system_prompt
         if json_mode:
             payload["format"] = "json"
 
@@ -89,6 +94,8 @@ class OllamaProvider:
             response.raise_for_status()
             data = response.json()
             resp_text = data.get("response", "").strip()
+            if "</think>" in resp_text:
+                resp_text = resp_text.split("</think>")[-1].strip()
             if not resp_text and data.get("thinking"):
                 th = data.get("thinking", "")
                 if "```" in th:

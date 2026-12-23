@@ -285,6 +285,36 @@ def content_extraction_worker_node(state: ResearchState) -> Dict[str, Any]:
     duration = time.time() - t0
     success_count = sum(1 for e in extracted_contents if e.get("extraction_status") == "SUCCESS")
 
+    # Fallback: if Crawlee/BS4 yielded fewer than 2 usable pages (e.g. publisher 403/timeout),
+    # synthesize structured evidence from verified search_results snippets (with real URLs & dates).
+    if success_count < 2:
+        existing_urls = {e.get("url") for e in extracted_contents if e.get("extraction_status") == "SUCCESS"}
+        for sr in state.get("search_results", [])[:6]:
+            sr_url = sr.get("url", "")
+            sr_snip = (sr.get("snippet") or "").strip()
+            sr_title = (sr.get("title") or "Web Source").strip()
+            sr_dom = sr.get("domain", "")
+            if not sr_url or sr_url in existing_urls or not sr_snip:
+                continue
+            extracted_contents.append({
+                "url": sr_url,
+                "title": sr_title,
+                "domain": sr_dom,
+                "text": f"{sr_title}\n{sr_snip}",
+                "headings": [sr_title],
+                "tables": [],
+                "lists": [],
+                "links": [],
+                "extraction_status": "SUCCESS",
+                "status_code": 200,
+                "retrieved_at": sr.get("retrieved_at", time.time()),
+                "engine": sr.get("provider", "Search Snippet Fallback"),
+            })
+            existing_urls.add(sr_url)
+            success_count += 1
+            if success_count >= 5:
+                break
+
     event_bus.publish(
         request_id=request_id,
         execution_id=execution_id,

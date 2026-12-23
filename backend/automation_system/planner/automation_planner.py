@@ -229,6 +229,104 @@ class AutomationPlanner:
         q_lower = query.lower()
 
         # =============================================================
+        # 0.00 WHATSAPP WEB AUTOMATION (Open, Search Contact, Compose & Send)
+        # =============================================================
+        if "whatsapp" in q_lower:
+            from automation_system.browser.adapters.whatsapp_adapter import WhatsAppAdapter
+
+            # Extract contact name and message intent if specified
+            contact_name = ""
+            message_intent = ""
+
+            m_contact = re.search(
+                r"(?:go\s+to|search(?:\s+for)?|message|text|chat\s+with|send(?:\s+a)?(?:\s+message)?\s+to|to)\s+(?:contact\s+)?([A-Za-z0-9_.\- ]+?)(?=\s*(?:,|and\s+(?:write|send|text|say|type|compose)|saying|with\s+message|for\s+|$))",
+                query,
+                re.IGNORECASE
+            )
+            if m_contact:
+                cand = m_contact.group(1).strip(" ,.")
+                if cand.lower() not in {"whatsapp", "web", "browser", "him", "her", "them", "someone", "contact"}:
+                    contact_name = cand
+
+            m_msg = re.search(
+                r"(?:and\s+)?(?:write|compose|draft|send|text|say|saying|type)\s+(?:a\s+|an\s+)?(.+)$",
+                query,
+                re.IGNORECASE
+            )
+            if m_msg:
+                raw_msg = m_msg.group(1).strip()
+                # Avoid capturing the contact clause itself if "text <contact> ..." matched
+                if contact_name and raw_msg.lower().startswith(contact_name.lower()):
+                    raw_msg = raw_msg[len(contact_name):].strip(" ,:-")
+                    raw_msg = re.sub(r"^(?:and\s+|saying\s+|to\s+)", "", raw_msg, flags=re.IGNORECASE).strip()
+                message_intent = raw_msg
+
+            if contact_name and message_intent:
+                composed_text = WhatsAppAdapter.compose_message(message_intent, contact_name=contact_name)
+                return {
+                    "status": "READY",
+                    "automation_mode": MODE_BROWSER,
+                    "mode_reason": f"Open WhatsApp Web, locate contact '{contact_name}', and send composed message.",
+                    "target_apps": ["https://web.whatsapp.com"],
+                    "risk_level": RISK_MEDIUM,
+                    "requires_approval": True,
+                    "approval_reason": f"Send WhatsApp message to '{contact_name}': \"{composed_text}\"",
+                    "steps": [
+                        {
+                            "step_id": 1,
+                            "title": "Open WhatsApp Web",
+                            "executor": "browser",
+                            "action": "whatsapp_open",
+                            "params": {},
+                            "depends_on": [],
+                            "risk_level": RISK_LOW,
+                            "verification": {"type": "whatsapp_open"},
+                            "status": "PENDING"
+                        },
+                        {
+                            "step_id": 2,
+                            "title": f"Search '{contact_name}' and send message on WhatsApp",
+                            "executor": "browser",
+                            "action": "whatsapp_send_message",
+                            "params": {
+                                "contact_name": contact_name,
+                                "message_text": composed_text,
+                                "send": True
+                            },
+                            "depends_on": [1],
+                            "risk_level": RISK_MEDIUM,
+                            "verification": {"type": "whatsapp_message"},
+                            "status": "PENDING"
+                        }
+                    ],
+                    "dependencies": {2: [1]}
+                }
+            else:
+                return {
+                    "status": "READY",
+                    "automation_mode": MODE_BROWSER,
+                    "mode_reason": "Open WhatsApp Web in browser.",
+                    "target_apps": ["https://web.whatsapp.com"],
+                    "risk_level": RISK_LOW,
+                    "requires_approval": True,
+                    "approval_reason": "Open WhatsApp Web in Playwright browser.",
+                    "steps": [
+                        {
+                            "step_id": 1,
+                            "title": "Open WhatsApp Web",
+                            "executor": "browser",
+                            "action": "whatsapp_open",
+                            "params": {},
+                            "depends_on": [],
+                            "risk_level": RISK_LOW,
+                            "verification": {"type": "whatsapp_open"},
+                            "status": "PENDING"
+                        }
+                    ],
+                    "dependencies": {}
+                }
+
+        # =============================================================
         # 0.0 HIGHEST PRIORITY: UNIFIED "OPEN <TARGET> AND TEXT <MSG>"
         # Handles:
         # - Web apps: ChatGPT, Claude, GitHub, Google, YouTube, etc.
